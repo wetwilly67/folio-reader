@@ -19,6 +19,8 @@
   const state = {
     doc: null,        // { id, name, pdf, n, aspect }
     cache: new Map(), // facsimile page renders: i -> { w, url }
+    dims: new Map(),  // PDF page sizes in points: i -> [w, h]
+    text: new Map(),  // PDF text content, for selectable text layers: i -> textContent
     inflight: new Map(),
     reflow: null,     // { blocks, pages, key }
     pdfAnchor: 0,     // PDF page index the reader is on (shared by both modes)
@@ -102,6 +104,7 @@
     const p = (async () => {
       const page = await doc.pdf.getPage(i + 1);
       const vp1 = page.getViewport({ scale: 1 });
+      state.dims.set(i, [vp1.width, vp1.height]);
       const vp = page.getViewport({ scale: want / vp1.width });
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
@@ -130,6 +133,8 @@
   function clearCache() {
     state.cache.forEach(v => URL.revokeObjectURL(v.url));
     state.cache.clear();
+    state.dims.clear();
+    state.text.clear();
   }
 
   /* =========================================================
@@ -144,22 +149,56 @@
       const flow = document.createElement('div');
       flow.className = 'flow';
       flow.innerHTML = pg ? pg.html : '';
+      Highlights.decorateReflow(flow);
       const folio = document.createElement('div');
       folio.className = 'folio'; folio.textContent = i + 1;
       tp.append(flow, folio);
       return tp;
     }
     const url = await renderPage(i);
+    // the printed area: the PDF page fitted inside the book page, so highlights and selectable
+    // text line up with the image whatever the page's proportions
+    const [w, h] = state.dims.get(i) || [flip.pw, flip.ph];
+    const k = Math.min(flip.pw / w, flip.ph / h);
+    const bw = w * k / flip.pw, bh = h * k / flip.ph;
+    const box = document.createElement('div');
+    box.className = 'pagebox';
+    box.dataset.page = i;
+    box.style.cssText = `left:${(1 - bw) * 50}%;top:${(1 - bh) * 50}%;width:${bw * 100}%;height:${bh * 100}%`;
     const img = document.createElement('div');
     img.className = 'pdf-img';
     img.style.backgroundImage = `url("${url}")`;
-    return img;
+    box.append(img);
+    Highlights.decorateFacsimile(box, i);
+    return box;
+  }
+
+  /** Selectable (invisible) text over an original page, so it can be highlighted. */
+  async function addTextLayer(box) {
+    const doc = state.doc, i = +box.dataset.page;
+    if (!doc || box.querySelector('.textLayer')) return;
+    try {
+      const page = await doc.pdf.getPage(i + 1);
+      let tc = state.text.get(i);
+      if (!tc) { tc = await page.getTextContent(); state.text.set(i, tc); }
+      if (!box.isConnected || state.doc !== doc || !box.clientWidth) return;
+      const scale = box.clientWidth / page.getViewport({ scale: 1 }).width;
+      const layer = document.createElement('div');
+      layer.className = 'textLayer';
+      layer.style.setProperty('--scale-factor', scale);
+      box.append(layer);
+      await pdfjsLib.renderTextLayer({
+        textContentSource: tc, container: layer, viewport: page.getViewport({ scale }), textDivs: [],
+      }).promise;
+      Highlights.afterTextLayer(box, i);
+    } catch (e) { console.warn('text layer', e); }
   }
 
   const flip = new FlipBook($('#book'), {
     getContent,
     onChange: onViewChange,
-    onTurnStart: rustle,
+    onTurnStart: () => { Highlights.hidePop(); rustle(); },
+    onShown: pages => pages.forEach(p => { const b = p.querySelector('.pagebox'); if (b) addTextLayer(b); }),
   });
 
   /* =========================================================
@@ -359,8 +398,14 @@
   /* =========================================================
      Opening books
      ========================================================= */
-  function toast(msg, ms = 4200) {
+  function toast(msg, ms = 4200, action) {
     const t = $('#toast'); t.textContent = msg; t.hidden = false;
+    if (action) {
+      const b = document.createElement('button');
+      b.textContent = action.label;
+      b.addEventListener('click', () => { t.hidden = true; action.fn(); });
+      t.append(b);
+    }
     clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, ms);
   }
 
@@ -441,6 +486,7 @@
     document.title = meta.name + ' — Folio';
     Store.updateBook(id, { lastOpened: Date.now() });
     buildToc();
+    await Highlights.load(id);
 
     await relayout({ force: true });
     showLoading('');
@@ -455,6 +501,8 @@
     }
     state.doc = null;
     clearCache();
+    closePanels();
+    Highlights.hidePop();
     $('#reader').hidden = true; $('#shelf').hidden = false;
     document.title = 'Folio — PDF Reader';
     renderShelf();
@@ -471,11 +519,12 @@
     for (const b of books) {
       const pos = Store.getPos(b.id);
       const pct = pos ? pos.pct || 0 : 0;
+      const notes = await Store.countNotes(b.id);
       const li = document.createElement('li');
       li.innerHTML = `
         <div class="cover"></div>
         <div class="book-name"></div>
-        <div class="book-meta">${b.pages || '?'} pages${pct ? ' · ' + pct + '%' : ''}</div>
+        <div class="book-meta">${b.pages || '?'} pages${pct ? ' · ' + pct + '%' : ''}${notes ? ` · ${notes} highlight${notes > 1 ? 's' : ''}` : ''}</div>
         <div class="progress-rule"><i style="width:${pct}%"></i></div>
         <button class="remove" title="Remove from shelf">×</button>`;
       li.querySelector('.cover').style.backgroundImage = b.cover ? `url(${b.cover})` : '';
@@ -483,7 +532,8 @@
       li.addEventListener('click', e => {
         if (e.target.closest('.remove')) {
           e.stopPropagation();
-          if (confirm(`Remove “${b.name}” from your shelf?`)) Store.removeBook(b.id).then(renderShelf);
+          const extra = notes ? ` Its ${notes} highlight${notes > 1 ? 's' : ''} and notes will be deleted too.` : '';
+          if (confirm(`Remove “${b.name}” from your shelf?${extra}`)) Store.removeBook(b.id).then(renderShelf);
           return;
         }
         openBook(b.id);
@@ -534,13 +584,18 @@
   /* =========================================================
      Controls
      ========================================================= */
-  function closePanels() { $('#panel').hidden = true; $('#toc').hidden = true; $('#btn-settings').classList.remove('on'); $('#btn-toc').classList.remove('on'); }
+  const PANELS = { settings: ['#panel', '#btn-settings'], toc: ['#toc', '#btn-toc'], notes: ['#notes', '#btn-notes'] };
+  function closePanels() {
+    Object.values(PANELS).forEach(([p, b]) => { $(p).hidden = true; $(b).classList.remove('on'); });
+  }
+  const panelOpen = () => Object.values(PANELS).some(([p]) => !$(p).hidden);
   function togglePanel(which) {
-    const el = $(which === 'toc' ? '#toc' : '#panel');
-    const open = el.hidden;
+    const [p, b] = PANELS[which];
+    const open = $(p).hidden;
     closePanels();
-    el.hidden = !open;
-    $(which === 'toc' ? '#btn-toc' : '#btn-settings').classList.toggle('on', open);
+    Highlights.hidePop();
+    $(p).hidden = !open;
+    $(b).classList.toggle('on', open);
     pokeChrome();
   }
   function toggleFull() {
@@ -555,7 +610,7 @@
     r.classList.remove('chrome-hidden');
     clearTimeout(chromeTimer);
     chromeTimer = setTimeout(() => {
-      if ($('#panel').hidden && $('#toc').hidden && !$('#reader').hidden) r.classList.add('chrome-hidden');
+      if (!panelOpen() && !Highlights.isOpen() && !$('#reader').hidden) r.classList.add('chrome-hidden');
     }, document.fullscreenElement ? 1800 : 3200);
   }
   let lastMove = [0, 0];
@@ -565,18 +620,34 @@
     if (!$('#reader').hidden) pokeChrome();
   });
 
-  // clicks on the desk: left part = back, right part = forward, middle = show/hide controls
+  // clicks on the desk: left part = back, right part = forward, middle = show/hide controls.
+  // Clicks that belong to text (selecting, clearing a selection, opening a highlight) don't turn pages.
+  let hadSelection = false, clickTimer = 0;
+  $('#desk').addEventListener('pointerdown', () => {
+    const s = window.getSelection();
+    hadSelection = !!s && !s.isCollapsed;
+  });
   $('#desk').addEventListener('click', e => {
+    clearTimeout(clickTimer);
     if (flip.justDragged && performance.now() - flip.justDragged < 400) return;
-    if (!$('#panel').hidden || !$('#toc').hidden) { closePanels(); return; }
-    const r = $('#book').getBoundingClientRect();
-    const rel = (e.clientX - r.left) / r.width;
-    if (rel < 0.3) flip.prev();
-    else if (rel > 0.7) flip.next();
-    else {
-      const r2 = $('#reader');
-      if (r2.classList.contains('chrome-hidden')) pokeChrome(); else r2.classList.add('chrome-hidden');
-    }
+    if (panelOpen()) { closePanels(); return; }
+    if (Highlights.openFromClick(e)) return;
+    if (Highlights.isOpen()) { Highlights.hidePop(); return; }
+    const s = window.getSelection();
+    if (hadSelection || (s && !s.isCollapsed) || e.detail > 1) return;
+    const act = () => {
+      const r = $('#book').getBoundingClientRect();
+      const rel = (e.clientX - r.left) / r.width;
+      if (rel < 0.3) flip.prev();
+      else if (rel > 0.7) flip.next();
+      else {
+        const r2 = $('#reader');
+        if (r2.classList.contains('chrome-hidden')) pokeChrome(); else r2.classList.add('chrome-hidden');
+      }
+    };
+    // on words, wait a moment in case this is the start of a double-click to select a word
+    const onText = e.target.closest && e.target.closest('.textLayer span, .flow p, .flow h2');
+    if (onText) clickTimer = setTimeout(act, 260); else act();
   });
 
   let wheelAcc = 0, wheelLock = 0;
@@ -593,7 +664,8 @@
 
   window.addEventListener('keydown', e => {
     if ($('#reader').hidden) return;
-    if (e.target.matches('input, select, textarea') && !/^Arrow/.test(e.key)) return;
+    if (e.target.matches('textarea')) return;
+    if (e.target.matches('input, select') && !/^Arrow/.test(e.key)) return;
     if (e.target.matches('input[type=range]')) return;
     const k = e.key;
     if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); flip.next(); }
@@ -603,12 +675,15 @@
     else if (k === 'f' || k === 'F') toggleFull();
     else if (k === 'a' || k === 'A') togglePanel('settings');
     else if (k === 'c' || k === 'C') togglePanel('toc');
+    else if (k === 'n' || k === 'N') togglePanel('notes');
     else if (k === 'Escape') {
-      if (!$('#panel').hidden || !$('#toc').hidden) closePanels(); else closeBook();
+      if (Highlights.isOpen()) { Highlights.hidePop(); window.getSelection().removeAllRanges(); }
+      else if (panelOpen()) closePanels(); else closeBook();
     }
   });
 
   $('#btn-shelf').addEventListener('click', closeBook);
+  $('#btn-notes').addEventListener('click', () => togglePanel('notes'));
   $('#btn-full').addEventListener('click', toggleFull);
   $('#btn-settings').addEventListener('click', () => togglePanel('settings'));
   $('#btn-toc').addEventListener('click', () => togglePanel('toc'));
@@ -650,6 +725,12 @@
   window.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
 
   /* ---------- start ---------- */
+  Highlights.init({
+    getDoc: () => state.doc,
+    refresh: () => flip.show(),
+    goToPdf: p => { closePanels(); goToPdf(p); },
+    toast,
+  });
   applyLook();
   renderShelf();
 

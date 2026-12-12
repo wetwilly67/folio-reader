@@ -72,11 +72,12 @@
 
     /* ---------- building pages ---------- */
 
-    async _page(index, side) {
+    /** purpose: 'slot' (stays on screen, interactive), 'stage' (under a turning leaf), 'leaf' (cloned into strips) */
+    async _page(index, side, purpose) {
       const page = document.createElement('div');
       page.className = 'page side-' + side;
       if (index == null) { page.classList.add('blank'); return page; }
-      const c = await this.opts.getContent(index);
+      const c = await this.opts.getContent(index, purpose);
       if (c) page.append(c);
       return page;
     }
@@ -98,13 +99,14 @@
       if (!view) return;
       const token = this._token = (this._token || 0) + 1;
       const [L, R] = await Promise.all([
-        this.single || view.left == null ? null : this._page(view.left, 'left'),
-        view.right == null ? null : this._page(view.right, 'right'),
+        this.single || view.left == null ? null : this._page(view.left, 'left', 'slot'),
+        view.right == null ? null : this._page(view.right, 'right', 'slot'),
       ]);
       if (token !== this._token) return;
       this._setSlot(this.slotL, L);
       this._setSlot(this.slotR, R);
       this._updateBookClass();
+      this.opts.onShown && this.opts.onShown([L, R].filter(Boolean));
       this.opts.onChange && this.opts.onChange(this.v);
     }
 
@@ -140,7 +142,9 @@
       const slice = document.createElement('div');
       slice.className = 'slice';
       slice.style.left = offset + 'px';
-      slice.append(pageEl.cloneNode(true));
+      const clone = pageEl.cloneNode(true);
+      clone.querySelectorAll('.textLayer').forEach(t => t.remove());
+      slice.append(clone);
       const shade = document.createElement('div'); shade.className = 'shade';
       const gloss = document.createElement('div'); gloss.className = 'gloss';
       f.append(slice, shade, gloss);
@@ -181,10 +185,10 @@
       const a = this.views[v], b = this.views[v + 1];
       if (!a || !b) return null;
       const [L, R, F, B] = await Promise.all([
-        this.single || a.left == null ? null : this._page(a.left, 'left'),
-        b.right == null ? null : this._page(b.right, 'right'),
-        this._page(a.right, 'right'),
-        this.single ? this._page(null, 'left') : this._page(b.left, 'left'),
+        this.single || a.left == null ? null : this._page(a.left, 'left', 'stage'),
+        b.right == null ? null : this._page(b.right, 'right', 'stage'),
+        this._page(a.right, 'right', 'leaf'),
+        this.single ? this._page(null, 'left') : this._page(b.left, 'left', 'leaf'),
       ]);
       this._token = (this._token || 0) + 1; // invalidate any pending show()
       this._setSlot(this.slotL, L);
@@ -288,11 +292,13 @@
 
     _down(e) {
       if (this.busy || e.button !== 0) return;
+      // pressing on words starts a text selection, not a page turn
+      if (e.target.closest && e.target.closest('.textLayer span, .flow p, .flow h2, .hl-pin, .hl-pop, .note-card')) return;
       const r = this.book.getBoundingClientRect();
       if (e.clientY < r.top || e.clientY > r.bottom) return;
       const { spineX, width } = this._geom();
       const x = e.clientX;
-      const grab = Math.max(60, width * 0.3);
+      const grab = Math.max(56, width * 0.2);
       let dir = 0;
       if (x > spineX + width - grab && x < spineX + width + 40) dir = 1;
       else if (this.single ? (x < spineX + grab && x > spineX - 40) : (x < spineX - width + grab && x > spineX - width - 40)) dir = -1;

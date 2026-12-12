@@ -140,6 +140,7 @@
     const el = document.createElement(b.type === 'h' ? 'h2' : 'p');
     el.textContent = b.text;
     if (b.scene) el.className = 'scene';
+    if (b.page != null) el.dataset.p = b.page; // which original page this text came from (for highlights)
     if (cont) el.classList.add('cont');
     return el;
   }
@@ -195,7 +196,7 @@
       let words = b.text.split(' ');
       let cont = false;
       while (words.length) {
-        if (!el.isConnected) { el = makeEl({ type: 'p', text: '' }, cont); flow.append(el); }
+        if (!el.isConnected) { el = makeEl({ type: 'p', text: '', page: b.page }, cont); flow.append(el); }
         el.textContent = words.join(' ');
         if (fits()) break;
         let lo = 0, hi = words.length;
@@ -215,7 +216,7 @@
         finish();
         startPdf = b.page;
         cont = el.classList.contains('split') || cont;
-        el = makeEl({ type: 'p', text: '' }, cont);
+        el = makeEl({ type: 'p', text: '', page: b.page }, cont);
         flow.append(el);
       }
       if (onProgress && bi % 60 === 0) { onProgress(bi / blocks.length); await idle(); }

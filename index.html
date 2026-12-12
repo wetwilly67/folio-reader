@@ -41,8 +41,6 @@
       <div id="spread" class="spread"></div>
       <div class="gutter"></div>
     </div>
-    <button id="hot-prev" class="hot hot-prev" aria-label="Previous page"></button>
-    <button id="hot-next" class="hot hot-next" aria-label="Next page"></button>
   </div>
 
   <div id="loading" class="loading" hidden><div class="spinner"></div><span id="loading-text">Opening…</span></div>
@@ -55,6 +53,9 @@
     <div class="title-wrap"><div id="doc-title" class="doc-title"></div><div id="doc-sub" class="doc-sub"></div></div>
     <button id="btn-toc" class="icon-btn" title="Contents (C)">
       <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
+    </button>
+    <button id="btn-notes" class="icon-btn" title="Highlights &amp; notes (N)">
+      <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5"/></svg>
     </button>
     <button id="btn-settings" class="icon-btn" title="Appearance (A)">
       <svg viewBox="0 0 24 24"><path d="M5 19L11 5h2l6 14M8 14h8"/></svg>
@@ -125,6 +126,40 @@
     <h3>Contents</h3>
     <ol id="toc-list"></ol>
   </aside>
+
+  <!-- Highlights & notes -->
+  <aside id="notes" class="panel notes" hidden>
+    <div class="notes-head">
+      <h3>Highlights &amp; notes</h3>
+      <span id="notes-count" class="notes-count"></span>
+      <button id="btn-export" class="text-btn" title="Save all highlights and notes as a Markdown file">Export</button>
+    </div>
+    <ol id="notes-list" class="notes-list"></ol>
+  </aside>
+
+  <!-- shown over selected text, or over a highlight you click -->
+  <div id="hl-pop" class="hl-pop" hidden>
+    <button data-color="yellow" class="dot c-yellow" title="Yellow"></button>
+    <button data-color="green" class="dot c-green" title="Green"></button>
+    <button data-color="blue" class="dot c-blue" title="Blue"></button>
+    <button data-color="pink" class="dot c-pink" title="Pink"></button>
+    <span class="sep"></span>
+    <button class="pop-note">Note</button>
+    <button class="pop-copy">Copy</button>
+    <button class="pop-del">Delete</button>
+  </div>
+
+  <!-- a margin note, written on a slip of paper -->
+  <div id="note-card" class="note-card" hidden>
+    <div class="note-top"><span class="note-page"></span></div>
+    <blockquote class="note-quote"></blockquote>
+    <textarea placeholder="Write a note…" rows="5"></textarea>
+    <div class="note-actions">
+      <span class="note-hint">Ctrl+Enter to save</span>
+      <button class="note-cancel text-btn">Cancel</button>
+      <button class="note-save text-btn primary">Save</button>
+    </div>
+  </div>
 </section>
 
 <div id="toast" class="toast" hidden></div>
@@ -132,6 +167,7 @@
 <script src="js/store.js"></script>
 <script src="js/reflow.js"></script>
 <script src="js/flipbook.js"></script>
+<script src="js/highlights.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
   'use strict';
 
   const DB_NAME = 'folio';
-  const DB_VER = 1;
+  const DB_VER = 2; // v2 adds highlights & notes
   let dbp = null;
 
   function db() {
@@ -14,6 +14,9 @@
           const d = req.result;
           if (!d.objectStoreNames.contains('books')) d.createObjectStore('books', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('files')) d.createObjectStore('files');
+          if (!d.objectStoreNames.contains('notes')) {
+            d.createObjectStore('notes', { keyPath: 'id' }).createIndex('book', 'bookId');
+          }
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
@@ -53,8 +56,23 @@
     async removeBook(id) {
       await tx('books', 'readwrite', s => s.delete(id));
       await tx('files', 'readwrite', s => s.delete(id));
+      await tx('notes', 'readwrite', s => {
+        const req = s.index('book').openKeyCursor(IDBKeyRange.only(id));
+        req.onsuccess = () => { const c = req.result; if (c) { s.delete(c.primaryKey); c.continue(); } };
+      });
       localStorage.removeItem('folio.pos.' + id);
     },
+
+    /* highlights & notes: { id, bookId, pdfPage, text, prefix, suffix, rects, color, note, created } */
+    async listNotes(bookId) {
+      try { return (await tx('notes', 'readonly', s => s.index('book').getAll(bookId))) || []; }
+      catch (e) { console.warn(e); return []; }
+    },
+    async countNotes(bookId) {
+      try { return await tx('notes', 'readonly', s => s.index('book').count(bookId)); } catch { return 0; }
+    },
+    putNote(n) { return tx('notes', 'readwrite', s => s.put(n)); },
+    deleteNote(id) { return tx('notes', 'readwrite', s => s.delete(id)); },
 
     getPos(id) {
       try { return JSON.parse(localStorage.getItem('folio.pos.' + id)) || null; } catch { return null; }
