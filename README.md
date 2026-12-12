@@ -1,13 +1,13 @@
 # Folio: a PDF reader that feels like a book
 
 ## Desktop app (Windows)
-To install it, run `dist\Folio Setup 1.0.0.exe`. You get a Start-menu entry and a desktop shortcut, and Folio appears under **Open with** for PDFs in File Explorer. It works fully offline. F11 or F toggles full screen.
+To install it, download the installer from the repo's **Releases** page. Use `-x64` for Intel/AMD PCs and `-arm64` for Windows on ARM. You get a Start-menu entry and a desktop shortcut, and Folio appears under **Open with** for PDFs in File Explorer. It works fully offline. F11 or F toggles full screen.
 
 To work on it:
 ```powershell
 npm install      # also copies pdf.js + fonts into vendor/
 npm start        # run Folio from source
-npm run dist     # build the installer into dist/
+npm run dist     # build both installers (arm64 + x64) into dist/
 ```
 `desktop/main.js` is the Electron window and `desktop/preload.js` passes files opened from Explorer to the page. The page itself is the plain web app below. It also runs in a browser if you serve the folder from a local web server.
 
