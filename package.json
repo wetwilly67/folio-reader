@@ -1,0 +1,56 @@
+{
+  "name": "folio-reader",
+  "productName": "Folio",
+  "version": "1.0.0",
+  "description": "A PDF reader that feels like a book",
+  "main": "desktop/main.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "node desktop/vendor.js",
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "author": "Folio",
+  "devDependencies": {
+    "@fontsource/crimson-pro": "^5.0.0",
+    "@fontsource/eb-garamond": "^5.0.0",
+    "@fontsource/libre-baskerville": "^5.0.0",
+    "@fontsource/literata": "^5.0.0",
+    "@fontsource/lora": "^5.0.0",
+    "@fontsource/playfair-display": "^5.0.0",
+    "@fontsource/source-sans-3": "^5.0.0",
+    "pdfjs-dist": "3.11.174",
+    "electron": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "app.folio.reader",
+    "productName": "Folio",
+    "npmRebuild": false,
+    "directories": { "output": "dist" },
+    "files": [
+      "index.html",
+      "css/**",
+      "js/**",
+      "vendor/**",
+      "desktop/main.js",
+      "desktop/preload.js",
+      "package.json"
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["arm64"] }],
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Folio"
+    },
+    "fileAssociations": [
+      { "ext": "pdf", "name": "PDF Document", "description": "PDF document", "role": "Viewer" }
+    ]
+  }
+}
